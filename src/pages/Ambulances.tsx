@@ -142,7 +142,7 @@ export default function Ambulances() {
   const assignOfflineCount = assignEligibleFleet.length - assignOnlineCount
 
   async function submitAssignDriver() {
-    if (!assignTarget || !assignFleetId) return
+    if (!assignTarget || !assignFleetId || assignSaving) return
     setAssignSaving(true)
     setAssignError(null)
     try {

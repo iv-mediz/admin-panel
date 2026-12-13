@@ -61,6 +61,7 @@ export default function OnboardHospital() {
 
   async function next(e: FormEvent) {
     e.preventDefault()
+    if (submitting) return
     if (step < 2) {
       setStep(step + 1)
       return
