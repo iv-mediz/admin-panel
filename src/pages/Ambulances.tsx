@@ -1,5 +1,5 @@
 import { Ambulance, Baby, Camera, HeartPulse, Plus, Search, type LucideIcon } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import LocationFilters from '../components/LocationFilters'
 import { resolveMediaUrl } from '../components/HospitalImageUpload'
@@ -7,6 +7,7 @@ import Modal from '../components/Modal'
 import ActiveToggle from '../components/ActiveToggle'
 import StatusChip from '../components/StatusChip'
 import * as adminApi from '../api/admin'
+import { ApiError } from '../api/http'
 import { useDirectory } from '../data/directory'
 import type { AmbulanceService, AmbulanceServiceTypeConfig, Booking, OnboardLocationState } from '../types'
 import { sortBookingsNewestFirst } from '../utils/bookingSort'
@@ -31,8 +32,36 @@ export default function Ambulances() {
     error,
   } = useDirectory()
   const [pricingEdit, setPricingEdit] = useState<AmbulanceServiceTypeConfig | null>(null)
-  const [pricingForm, setPricingForm] = useState({ basePrice: 0, farePerKm: 0 })
+  const [pricingForm, setPricingForm] = useState({ basePrice: '', farePerKm: '' })
   const [pricingSaving, setPricingSaving] = useState(false)
+  const [pricingError, setPricingError] = useState<string | null>(null)
+
+  function parseRupee(raw: string) {
+    const n = Number(String(raw).trim())
+    if (!Number.isFinite(n) || n < 0) return null
+    return Math.round(n)
+  }
+
+  async function savePricing(e: FormEvent) {
+    e.preventDefault()
+    if (!pricingEdit || pricingSaving) return
+    const basePrice = parseRupee(pricingForm.basePrice)
+    const farePerKm = parseRupee(pricingForm.farePerKm)
+    if (basePrice == null || farePerKm == null) {
+      setPricingError('Enter a valid base price and fare per km (0 or more).')
+      return
+    }
+    setPricingSaving(true)
+    setPricingError(null)
+    try {
+      await updateAmbulanceServiceType(pricingEdit.id, { basePrice, farePerKm })
+      setPricingEdit(null)
+    } catch (err) {
+      setPricingError(err instanceof ApiError ? err.message : 'Could not save pricing.')
+    } finally {
+      setPricingSaving(false)
+    }
+  }
 
   const services = useMemo((): AmbulanceService[] => {
     const count = (match: (s: string) => boolean) =>
@@ -142,7 +171,7 @@ export default function Ambulances() {
   const assignOfflineCount = assignEligibleFleet.length - assignOnlineCount
 
   async function submitAssignDriver() {
-    if (!assignTarget || !assignFleetId) return
+    if (!assignTarget || !assignFleetId || assignSaving) return
     setAssignSaving(true)
     setAssignError(null)
     try {
@@ -235,9 +264,10 @@ export default function Ambulances() {
                       style={{ marginTop: 10, width: '100%' }}
                       onClick={() => {
                         setPricingEdit(pricing)
+                        setPricingError(null)
                         setPricingForm({
-                          basePrice: pricing.basePrice,
-                          farePerKm: pricing.farePerKm,
+                          basePrice: String(pricing.basePrice ?? ''),
+                          farePerKm: String(pricing.farePerKm ?? ''),
                         })
                       }}
                     >
@@ -259,26 +289,21 @@ export default function Ambulances() {
           title={`Pricing — ${pricingEdit.title}`}
           onClose={() => setPricingEdit(null)}
         >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              setPricingSaving(true)
-              void updateAmbulanceServiceType(pricingEdit.id, {
-                basePrice: pricingForm.basePrice,
-                farePerKm: pricingForm.farePerKm,
-              })
-                .then(() => setPricingEdit(null))
-                .finally(() => setPricingSaving(false))
-            }}
-          >
+          <form onSubmit={(e) => void savePricing(e)}>
+            {pricingError ? (
+              <p className="hint" style={{ color: '#b91c1c', marginBottom: 12 }}>
+                {pricingError}
+              </p>
+            ) : null}
             <div className="field">
               <label>Base price (₹)</label>
               <input
-                type="number"
-                min={0}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 value={pricingForm.basePrice}
                 onChange={(ev) =>
-                  setPricingForm((f) => ({ ...f, basePrice: Number(ev.target.value) }))
+                  setPricingForm((f) => ({ ...f, basePrice: ev.target.value }))
                 }
                 required
               />
@@ -286,11 +311,12 @@ export default function Ambulances() {
             <div className="field">
               <label>Fare per km (₹)</label>
               <input
-                type="number"
-                min={0}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 value={pricingForm.farePerKm}
                 onChange={(ev) =>
-                  setPricingForm((f) => ({ ...f, farePerKm: Number(ev.target.value) }))
+                  setPricingForm((f) => ({ ...f, farePerKm: ev.target.value }))
                 }
                 required
               />
