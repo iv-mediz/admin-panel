@@ -13,7 +13,12 @@ export default function Modal({ title, children, onClose, wide }: ModalProps) {
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div
+      className="modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
       <div className={`modal ${wide ? 'modal-lg' : ''}`} onClick={stop}>
         <div className="modal-head">
           <h3>{title}</h3>
