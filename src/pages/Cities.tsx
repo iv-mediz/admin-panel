@@ -20,11 +20,21 @@ export default function Cities() {
   const [districtFilter, setDistrictFilter] = useState('All')
   const [open, setOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [form, setForm] = useState({ name: '', stateId: states[0]?.id ?? '' })
+  const [form, setForm] = useState({ name: '', stateId: '' })
 
   useEffect(() => {
     setStateFilter(presetStateName)
   }, [presetStateName])
+
+  function defaultCityStateId() {
+    const fromUrl = states.find((s) => s.id === presetState)
+    if (fromUrl) return fromUrl.id
+    if (stateFilter !== 'All') {
+      const fromFilter = states.find((s) => s.name === stateFilter)
+      if (fromFilter) return fromFilter.id
+    }
+    return states.find((s) => s.status === 'Active')?.id ?? states[0]?.id ?? ''
+  }
 
   const filtered = useMemo(() => {
     return cities.filter((c) => {
@@ -70,7 +80,7 @@ export default function Cities() {
           className="btn btn-primary"
           onClick={() => {
             setEditingId(null)
-            setForm({ name: '', stateId: states[0]?.id ?? '' })
+            setForm({ name: '', stateId: defaultCityStateId() })
             setOpen(true)
           }}
         >
@@ -161,11 +171,12 @@ export default function Cities() {
               <div className="field">
                 <label>State</label>
                 <select value={form.stateId} onChange={(e) => setForm({ ...form, stateId: e.target.value })} required>
-                  {states
-                    .filter((s) => s.status === 'Active')
+                  <option value="">Select state</option>
+                  {[...states]
+                    .sort((a, b) => a.name.localeCompare(b.name))
                     .map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name}
+                      {s.status === 'Active' ? s.name : `${s.name} (${s.status})`}
                     </option>
                   ))}
                 </select>
