@@ -75,6 +75,7 @@ export default function JobApplicantsModal({
             <thead>
               <tr>
                 <th>Candidate</th>
+                <th>Phone</th>
                 <th>Looking for</th>
                 <th>Applied</th>
                 <th>Status</th>
@@ -89,6 +90,10 @@ export default function JobApplicantsModal({
                     <div className="cell-sub">
                       {app.role} · {app.experience}
                     </div>
+                  </td>
+                  <td>
+                    <div className="cell-title">{app.phone?.trim() || '—'}</div>
+                    {app.email?.trim() ? <div className="cell-sub">{app.email}</div> : null}
                   </td>
                   <td>
                     <StatusChip label={app.employmentPreference} />

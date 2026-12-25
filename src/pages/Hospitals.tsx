@@ -2,6 +2,7 @@ import { Pencil, Plus, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import * as adminApi from '../api/admin'
+import CityDistrictSelect, { cityDistrictPayload } from '../components/CityDistrictSelect'
 import HospitalImageUpload, { resolveMediaUrl } from '../components/HospitalImageUpload'
 import LocationFilters from '../components/LocationFilters'
 import Modal from '../components/Modal'
@@ -14,11 +15,13 @@ import { hasApiBackend } from '../config/api'
 import { matchesLocation } from '../utils/locationFilter'
 
 const TABS = ['All', 'Partner', 'Pending'] as const
+const DEPARTMENTS = ['Nursing', 'Doctors', 'Allied Health', 'Pharmacy', 'Critical Care', 'Cardiology'] as const
 
 export default function Hospitals() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { hospitals, setHospitalStatus, setHospitalActive, setHospitals, updateHospital } = useDirectory()
+  const { hospitals, setHospitalStatus, setHospitalActive, setHospitals, updateHospital, states } =
+    useDirectory()
   const [query, setQuery] = useState('')
   const [brandingHospital, setBrandingHospital] = useState<Hospital | null>(null)
   const [detailHospital, setDetailHospital] = useState<Hospital | null>(null)
@@ -30,12 +33,14 @@ export default function Hospitals() {
     contact: '',
     email: '',
     address: '',
-    city: '',
-    district: '',
+    cityDistrict: '',
     state: '',
     registrationNo: '',
     notes: '',
+    departments: [] as string[],
   })
+  const [hospitalSaving, setHospitalSaving] = useState(false)
+  const [hospitalSaveError, setHospitalSaveError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [tab, setTab] = useState<(typeof TABS)[number]>('All')
@@ -187,6 +192,7 @@ export default function Hospitals() {
                     className="btn btn-ghost btn-sm"
                     type="button"
                     onClick={() => {
+                      setHospitalSaveError(null)
                       setEditingHospital(h)
                       setHospitalForm({
                         name: h.name,
@@ -195,11 +201,11 @@ export default function Hospitals() {
                         contact: h.contact,
                         email: h.email ?? '',
                         address: h.address ?? '',
-                        city: h.city,
-                        district: h.district,
+                        cityDistrict: h.district || h.city || '',
                         state: h.state,
                         registrationNo: h.registrationNo ?? '',
                         notes: h.notes ?? '',
+                        departments: h.departments ?? [],
                       })
                     }}
                   >
@@ -264,25 +270,38 @@ export default function Hospitals() {
       )}
 
       {editingHospital && (
-        <Modal title={`Edit ${editingHospital.name}`} onClose={() => setEditingHospital(null)}>
+        <Modal title={`Edit ${editingHospital.name}`} wide onClose={() => setEditingHospital(null)}>
           <form
             className="form-grid"
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault()
-              updateHospital(editingHospital.id, {
-                name: hospitalForm.name.trim(),
-                type: hospitalForm.type.trim(),
-                contactPerson: hospitalForm.contactPerson.trim(),
-                contact: hospitalForm.contact.trim(),
-                email: hospitalForm.email.trim(),
-                address: hospitalForm.address.trim(),
-                city: hospitalForm.city.trim(),
-                district: hospitalForm.district.trim() || hospitalForm.city.trim(),
-                state: hospitalForm.state.trim(),
-                registrationNo: hospitalForm.registrationNo.trim(),
-                notes: hospitalForm.notes.trim(),
-              })
-              setEditingHospital(null)
+              if (hospitalSaving) return
+              const loc = cityDistrictPayload(hospitalForm.cityDistrict)
+              setHospitalSaving(true)
+              setHospitalSaveError(null)
+              try {
+                await updateHospital(editingHospital.id, {
+                  name: hospitalForm.name.trim(),
+                  type: hospitalForm.type.trim(),
+                  contactPerson: hospitalForm.contactPerson.trim(),
+                  contact: hospitalForm.contact.trim(),
+                  email: hospitalForm.email.trim(),
+                  address: hospitalForm.address.trim(),
+                  city: loc.city,
+                  district: loc.district,
+                  state: hospitalForm.state.trim(),
+                  registrationNo: hospitalForm.registrationNo.trim(),
+                  notes: hospitalForm.notes.trim(),
+                  departments: hospitalForm.departments,
+                })
+                setEditingHospital(null)
+              } catch (err) {
+                setHospitalSaveError(
+                  err instanceof ApiError ? err.message : 'Could not save hospital details.',
+                )
+              } finally {
+                setHospitalSaving(false)
+              }
             }}
           >
             <div className="field">
@@ -295,10 +314,16 @@ export default function Hospitals() {
             </div>
             <div className="field">
               <label>Type</label>
-              <input
+              <select
                 value={hospitalForm.type}
                 onChange={(e) => setHospitalForm({ ...hospitalForm, type: e.target.value })}
-              />
+              >
+                <option value="">Select type</option>
+                <option>Multi-speciality</option>
+                <option>Super-speciality</option>
+                <option>Clinic</option>
+                <option>Nursing home</option>
+              </select>
             </div>
             <div className="field">
               <label>Contact person</label>
@@ -332,33 +357,54 @@ export default function Hospitals() {
             </div>
             <div className="field">
               <label>State</label>
-              <input
+              <select
                 value={hospitalForm.state}
-                onChange={(e) => setHospitalForm({ ...hospitalForm, state: e.target.value })}
+                onChange={(e) =>
+                  setHospitalForm((prev) => ({ ...prev, state: e.target.value, cityDistrict: '' }))
+                }
                 required
-              />
+              >
+                <option value="">Select state</option>
+                {(states.length ? states : [{ id: 'ts', name: 'Telangana' }]).map((s) => (
+                  <option key={s.id} value={s.name}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
             </div>
-            <div className="field">
-              <label>City</label>
-              <input
-                value={hospitalForm.city}
-                onChange={(e) => setHospitalForm({ ...hospitalForm, city: e.target.value })}
-                required
-              />
-            </div>
-            <div className="field">
-              <label>District</label>
-              <input
-                value={hospitalForm.district}
-                onChange={(e) => setHospitalForm({ ...hospitalForm, district: e.target.value })}
-              />
-            </div>
+            <CityDistrictSelect
+              stateName={hospitalForm.state}
+              value={hospitalForm.cityDistrict}
+              onChange={(v) => setHospitalForm({ ...hospitalForm, cityDistrict: v })}
+            />
             <div className="field full">
               <label>Address</label>
               <input
                 value={hospitalForm.address}
                 onChange={(e) => setHospitalForm({ ...hospitalForm, address: e.target.value })}
               />
+            </div>
+            <div className="field full">
+              <label>Hiring departments</label>
+              <div className="pills" style={{ marginTop: 4 }}>
+                {DEPARTMENTS.map((d) => (
+                  <button
+                    type="button"
+                    key={d}
+                    className={`pill ${hospitalForm.departments.includes(d) ? 'active' : ''}`}
+                    onClick={() =>
+                      setHospitalForm((prev) => ({
+                        ...prev,
+                        departments: prev.departments.includes(d)
+                          ? prev.departments.filter((x) => x !== d)
+                          : [...prev.departments, d],
+                      }))
+                    }
+                  >
+                    {d}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="field full">
               <label>Notes</label>
@@ -368,11 +414,18 @@ export default function Hospitals() {
                 onChange={(e) => setHospitalForm({ ...hospitalForm, notes: e.target.value })}
               />
             </div>
+            {hospitalSaveError ? (
+              <p className="hint full" style={{ color: '#b42318' }}>
+                {hospitalSaveError}
+              </p>
+            ) : null}
             <div className="modal-actions">
               <button type="button" className="btn btn-outline" onClick={() => setEditingHospital(null)}>
                 Cancel
               </button>
-              <button className="btn btn-primary">Save changes</button>
+              <button className="btn btn-primary" disabled={hospitalSaving}>
+                {hospitalSaving ? 'Saving…' : 'Save changes'}
+              </button>
             </div>
           </form>
         </Modal>
@@ -399,6 +452,34 @@ export default function Hospitals() {
             <Meta label="Email" value={detailHospital.email || '—'} />
             <Meta label="Departments" value={detailHospital.departments?.join(', ') || '—'} />
             <Meta label="Notes" value={detailHospital.notes || '—'} />
+          </div>
+          <div style={{ marginTop: 16, display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => {
+                const h = detailHospital
+                setHospitalSaveError(null)
+                setEditingHospital(h)
+                setHospitalForm({
+                  name: h.name,
+                  type: h.type ?? '',
+                  contactPerson: h.contactPerson ?? '',
+                  contact: h.contact,
+                  email: h.email ?? '',
+                  address: h.address ?? '',
+                  cityDistrict: h.district || h.city || '',
+                  state: h.state,
+                  registrationNo: h.registrationNo ?? '',
+                  notes: h.notes ?? '',
+                  departments: h.departments ?? [],
+                })
+                setDetailHospital(null)
+              }}
+            >
+              <Pencil size={14} />
+              Edit details
+            </button>
           </div>
           {(resolveMediaUrl(detailHospital.logoUrl) || resolveMediaUrl(detailHospital.coverPhotoUrl)) && (
             <div style={{ display: 'flex', gap: 12, marginTop: 14 }}>

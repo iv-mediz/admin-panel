@@ -82,7 +82,8 @@ interface DirectoryContextValue {
   updateProfessional: (id: string, patch: Partial<Professional>) => void
   removeProfessional: (id: string) => void
   updateMember: (id: string, patch: Partial<TeamMember>) => void
-  updateHospital: (id: string, patch: Partial<Hospital>) => void
+  updateHospital: (id: string, patch: Partial<Hospital>) => Promise<void>
+  updateVehicle: (id: string, patch: Partial<AmbulanceVehicle>) => Promise<void>
   addSubscriptionPlan: (plan: SubscriptionPlan) => Promise<void>
   updateSubscriptionPlan: (id: string, patch: Partial<SubscriptionPlan>) => Promise<void>
   updateUserSubscription: (id: string, patch: Partial<EntitySubscription> & { planName?: string }) => Promise<void>
@@ -437,12 +438,18 @@ export function DirectoryProvider({ children }: { children: ReactNode }) {
           })
         }
       },
-      updateHospital: (id, patch) => {
+      updateHospital: async (id, patch) => {
         setHospitals((prev) => prev.map((h) => (h.id === id ? { ...h, ...patch } : h)))
         if (hasApiBackend()) {
-          void adminApi.updateHospital(id, patch).then((updated) => {
-            setHospitals((prev) => prev.map((h) => (h.id === id ? updated : h)))
-          })
+          const updated = await adminApi.updateHospital(id, patch)
+          setHospitals((prev) => prev.map((h) => (h.id === id ? updated : h)))
+        }
+      },
+      updateVehicle: async (id, patch) => {
+        setFleet((prev) => prev.map((v) => (v.id === id ? { ...v, ...patch } : v)))
+        if (hasApiBackend()) {
+          const updated = await adminApi.updateFleetVehicle(id, patch)
+          setFleet((prev) => prev.map((v) => (v.id === id ? updated : v)))
         }
       },
       removeProfessional: (id) => {
