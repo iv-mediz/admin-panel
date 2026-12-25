@@ -1,14 +1,22 @@
-import { Ambulance, Baby, Camera, HeartPulse, Plus, Search, type LucideIcon } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Ambulance, Baby, Camera, HeartPulse, Pencil, Plus, Search, type LucideIcon } from 'lucide-react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import CityDistrictSelect, { cityDistrictPayload } from '../components/CityDistrictSelect'
 import LocationFilters from '../components/LocationFilters'
 import { resolveMediaUrl } from '../components/HospitalImageUpload'
 import Modal from '../components/Modal'
 import ActiveToggle from '../components/ActiveToggle'
 import StatusChip from '../components/StatusChip'
 import * as adminApi from '../api/admin'
+import { ApiError } from '../api/http'
 import { useDirectory } from '../data/directory'
-import type { AmbulanceService, AmbulanceServiceTypeConfig, Booking, OnboardLocationState } from '../types'
+import type {
+  AmbulanceService,
+  AmbulanceServiceTypeConfig,
+  AmbulanceVehicle,
+  Booking,
+  OnboardLocationState,
+} from '../types'
 import { sortBookingsNewestFirst } from '../utils/bookingSort'
 import { matchesLocation } from '../utils/locationFilter'
 
@@ -26,13 +34,43 @@ export default function Ambulances() {
     updateAmbulanceServiceType,
     setVehicleStatus,
     setVehicleActive,
+    updateVehicle,
     updateBooking,
+    states,
     loading,
     error,
   } = useDirectory()
   const [pricingEdit, setPricingEdit] = useState<AmbulanceServiceTypeConfig | null>(null)
-  const [pricingForm, setPricingForm] = useState({ basePrice: 0, farePerKm: 0 })
+  const [pricingForm, setPricingForm] = useState({ basePrice: '', farePerKm: '' })
   const [pricingSaving, setPricingSaving] = useState(false)
+  const [pricingError, setPricingError] = useState<string | null>(null)
+
+  function parseRupee(raw: string) {
+    const n = Number(String(raw).trim())
+    if (!Number.isFinite(n) || n < 0) return null
+    return Math.round(n)
+  }
+
+  async function savePricing(e: FormEvent) {
+    e.preventDefault()
+    if (!pricingEdit || pricingSaving) return
+    const basePrice = parseRupee(pricingForm.basePrice)
+    const farePerKm = parseRupee(pricingForm.farePerKm)
+    if (basePrice == null || farePerKm == null) {
+      setPricingError('Enter a valid base price and fare per km (0 or more).')
+      return
+    }
+    setPricingSaving(true)
+    setPricingError(null)
+    try {
+      await updateAmbulanceServiceType(pricingEdit.id, { basePrice, farePerKm })
+      setPricingEdit(null)
+    } catch (err) {
+      setPricingError(err instanceof ApiError ? err.message : 'Could not save pricing.')
+    } finally {
+      setPricingSaving(false)
+    }
+  }
 
   const services = useMemo((): AmbulanceService[] => {
     const count = (match: (s: string) => boolean) =>
@@ -77,6 +115,69 @@ export default function Ambulances() {
   const [stateFilter, setStateFilter] = useState('All')
   const [districtFilter, setDistrictFilter] = useState('All')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [editingVehicle, setEditingVehicle] = useState<AmbulanceVehicle | null>(null)
+  const [vehicleForm, setVehicleForm] = useState({
+    operator: '',
+    vehicle: '',
+    serviceType: 'Basic Life Support',
+    driver: '',
+    phone: '',
+    email: '',
+    base: '',
+    cityDistrict: '',
+    state: '',
+    license: '',
+    notes: '',
+  })
+  const [vehicleSaving, setVehicleSaving] = useState(false)
+  const [vehicleSaveError, setVehicleSaveError] = useState<string | null>(null)
+
+  function openVehicleEdit(v: AmbulanceVehicle) {
+    setVehicleSaveError(null)
+    setEditingVehicle(v)
+    setVehicleForm({
+      operator: v.operator ?? '',
+      vehicle: v.vehicle ?? '',
+      serviceType: v.serviceType ?? 'Basic Life Support',
+      driver: v.driver ?? '',
+      phone: v.phone ?? '',
+      email: v.email ?? '',
+      base: v.base ?? '',
+      cityDistrict: v.district || v.city || '',
+      state: v.state ?? '',
+      license: v.license ?? '',
+      notes: v.notes ?? '',
+    })
+  }
+
+  async function saveVehicle(e: FormEvent) {
+    e.preventDefault()
+    if (!editingVehicle || vehicleSaving) return
+    const loc = cityDistrictPayload(vehicleForm.cityDistrict)
+    setVehicleSaving(true)
+    setVehicleSaveError(null)
+    try {
+      await updateVehicle(editingVehicle.id, {
+        operator: vehicleForm.operator.trim(),
+        vehicle: vehicleForm.vehicle.trim(),
+        serviceType: vehicleForm.serviceType.trim(),
+        driver: vehicleForm.driver.trim(),
+        phone: vehicleForm.phone.trim(),
+        email: vehicleForm.email.trim(),
+        base: vehicleForm.base.trim(),
+        city: loc.city,
+        district: loc.district,
+        state: vehicleForm.state.trim(),
+        license: vehicleForm.license.trim(),
+        notes: vehicleForm.notes.trim(),
+      })
+      setEditingVehicle(null)
+    } catch (err) {
+      setVehicleSaveError(err instanceof ApiError ? err.message : 'Could not save vehicle details.')
+    } finally {
+      setVehicleSaving(false)
+    }
+  }
   const [assignTarget, setAssignTarget] = useState<Booking | null>(null)
   const [assignFleetId, setAssignFleetId] = useState('')
   const [assignOnlineFilter, setAssignOnlineFilter] = useState<'All' | 'Online' | 'Offline'>('All')
@@ -142,7 +243,7 @@ export default function Ambulances() {
   const assignOfflineCount = assignEligibleFleet.length - assignOnlineCount
 
   async function submitAssignDriver() {
-    if (!assignTarget || !assignFleetId) return
+    if (!assignTarget || !assignFleetId || assignSaving) return
     setAssignSaving(true)
     setAssignError(null)
     try {
@@ -235,9 +336,10 @@ export default function Ambulances() {
                       style={{ marginTop: 10, width: '100%' }}
                       onClick={() => {
                         setPricingEdit(pricing)
+                        setPricingError(null)
                         setPricingForm({
-                          basePrice: pricing.basePrice,
-                          farePerKm: pricing.farePerKm,
+                          basePrice: String(pricing.basePrice ?? ''),
+                          farePerKm: String(pricing.farePerKm ?? ''),
                         })
                       }}
                     >
@@ -259,26 +361,21 @@ export default function Ambulances() {
           title={`Pricing — ${pricingEdit.title}`}
           onClose={() => setPricingEdit(null)}
         >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              setPricingSaving(true)
-              void updateAmbulanceServiceType(pricingEdit.id, {
-                basePrice: pricingForm.basePrice,
-                farePerKm: pricingForm.farePerKm,
-              })
-                .then(() => setPricingEdit(null))
-                .finally(() => setPricingSaving(false))
-            }}
-          >
+          <form onSubmit={(e) => void savePricing(e)}>
+            {pricingError ? (
+              <p className="hint" style={{ color: '#b91c1c', marginBottom: 12 }}>
+                {pricingError}
+              </p>
+            ) : null}
             <div className="field">
               <label>Base price (₹)</label>
               <input
-                type="number"
-                min={0}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 value={pricingForm.basePrice}
                 onChange={(ev) =>
-                  setPricingForm((f) => ({ ...f, basePrice: Number(ev.target.value) }))
+                  setPricingForm((f) => ({ ...f, basePrice: ev.target.value }))
                 }
                 required
               />
@@ -286,11 +383,12 @@ export default function Ambulances() {
             <div className="field">
               <label>Fare per km (₹)</label>
               <input
-                type="number"
-                min={0}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 value={pricingForm.farePerKm}
                 onChange={(ev) =>
-                  setPricingForm((f) => ({ ...f, farePerKm: Number(ev.target.value) }))
+                  setPricingForm((f) => ({ ...f, farePerKm: ev.target.value }))
                 }
                 required
               />
@@ -389,6 +487,10 @@ export default function Ambulances() {
                     />
                   </td>
                   <td>
+                    <button className="btn btn-ghost btn-sm" type="button" onClick={() => openVehicleEdit(v)}>
+                      <Pencil size={14} />
+                      Edit
+                    </button>
                     <button className="btn btn-ghost btn-sm" onClick={() => setSelectedId(v.id)}>
                       View
                     </button>
@@ -551,8 +653,19 @@ export default function Ambulances() {
             <p className="muted">No photos uploaded for this vehicle yet.</p>
           )}
 
-          {selected.status === 'Pending' && (
-            <div style={{ marginTop: 16, display: 'flex', gap: 8 }}>
+          <div style={{ marginTop: 16, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              className="btn btn-outline"
+              type="button"
+              onClick={() => {
+                openVehicleEdit(selected)
+                setSelectedId(null)
+              }}
+            >
+              <Pencil size={14} />
+              Edit details
+            </button>
+            {selected.status === 'Pending' && (
               <button
                 className="btn btn-primary"
                 onClick={() => {
@@ -562,8 +675,129 @@ export default function Ambulances() {
               >
                 Approve vehicle
               </button>
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {editingVehicle && (
+        <Modal title={`Edit ${editingVehicle.vehicle}`} wide onClose={() => setEditingVehicle(null)}>
+          <form className="form-grid" onSubmit={saveVehicle}>
+            <div className="field">
+              <label>Operator / company</label>
+              <input
+                value={vehicleForm.operator}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, operator: e.target.value })}
+                required
+              />
             </div>
-          )}
+            <div className="field">
+              <label>Vehicle number</label>
+              <input
+                value={vehicleForm.vehicle}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, vehicle: e.target.value })}
+                required
+              />
+            </div>
+            <div className="field">
+              <label>Service type</label>
+              <select
+                value={vehicleForm.serviceType}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, serviceType: e.target.value })}
+              >
+                {(ambulanceServiceTypes.length
+                  ? ambulanceServiceTypes.map((t) => t.title)
+                  : ['Basic Life Support', 'Advanced Life Support', 'Neonatal Ambulance']
+                ).map((title) => (
+                  <option key={title} value={title}>
+                    {title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label>Base area</label>
+              <input
+                value={vehicleForm.base}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, base: e.target.value })}
+                required
+              />
+            </div>
+            <div className="field">
+              <label>Driver name</label>
+              <input
+                value={vehicleForm.driver}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, driver: e.target.value })}
+                required
+              />
+            </div>
+            <div className="field">
+              <label>Driver phone</label>
+              <input
+                value={vehicleForm.phone}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, phone: e.target.value })}
+                required
+              />
+            </div>
+            <div className="field">
+              <label>Email</label>
+              <input
+                type="email"
+                value={vehicleForm.email}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, email: e.target.value })}
+              />
+            </div>
+            <div className="field">
+              <label>Driving licence no.</label>
+              <input
+                value={vehicleForm.license}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, license: e.target.value })}
+              />
+            </div>
+            <div className="field">
+              <label>State</label>
+              <select
+                value={vehicleForm.state}
+                onChange={(e) =>
+                  setVehicleForm((prev) => ({ ...prev, state: e.target.value, cityDistrict: '' }))
+                }
+                required
+              >
+                <option value="">Select state</option>
+                {(states.length ? states : [{ id: 'ts', name: 'Telangana' }]).map((s) => (
+                  <option key={s.id} value={s.name}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <CityDistrictSelect
+              stateName={vehicleForm.state}
+              value={vehicleForm.cityDistrict}
+              onChange={(v) => setVehicleForm({ ...vehicleForm, cityDistrict: v })}
+            />
+            <div className="field full">
+              <label>Notes</label>
+              <textarea
+                rows={2}
+                value={vehicleForm.notes}
+                onChange={(e) => setVehicleForm({ ...vehicleForm, notes: e.target.value })}
+              />
+            </div>
+            {vehicleSaveError ? (
+              <p className="hint full" style={{ color: '#b42318' }}>
+                {vehicleSaveError}
+              </p>
+            ) : null}
+            <div className="modal-actions">
+              <button type="button" className="btn btn-outline" onClick={() => setEditingVehicle(null)}>
+                Cancel
+              </button>
+              <button className="btn btn-primary" disabled={vehicleSaving}>
+                {vehicleSaving ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </form>
         </Modal>
       )}
 

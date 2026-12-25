@@ -140,7 +140,7 @@ export default function Layout() {
           <div className="avatar">A</div>
           <div style={{ flex: 1 }}>
             <strong>Admin</strong>
-            <span>support@ivmediz.app</span>
+            <span>info@ivmediz.com</span>
           </div>
           <button
             className="icon-btn"

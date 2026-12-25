@@ -149,7 +149,7 @@ export default function Jobs() {
         ? { locumFrom: form.locumFrom.trim(), locumTo: form.locumTo.trim() }
         : {}),
       description: form.description,
-      posted: 'Just now',
+      posted: new Date().toISOString(),
       status: 'Active',
       applicants: 0,
       rating: 4.5,

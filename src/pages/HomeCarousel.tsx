@@ -94,6 +94,7 @@ export default function HomeCarouselPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault()
+    if (saving) return
     if (!form.imageUrl.trim()) {
       setUploadError('Upload a banner image before saving.')
       return

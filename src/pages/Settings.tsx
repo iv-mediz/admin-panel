@@ -50,7 +50,7 @@ export default function Settings() {
           </div>
           <div className="field">
             <label>Support email</label>
-            <input defaultValue="support@ivmediz.app" />
+            <input defaultValue="info@ivmediz.com" />
           </div>
           <button className="btn btn-primary" style={{ marginTop: 16 }}>
             Save changes
